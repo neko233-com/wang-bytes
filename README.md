@@ -11,15 +11,17 @@ Reusable pure Wang binary helpers over hex strings. Generic dependency for binar
 - `WriteU8`, `WriteU16BE/LE`, `WriteU32BE/LE`
 - `ByteAt`, `SliceBytes`, `Concat`
 
+Out-of-range byte reads return zero; multi-byte reads zero-fill unavailable bytes. Slices clamp to available input and reject negative offsets. Offset and requested length are checked before multiplication; int64-extreme requests do not require any large allocation. Validate external hex first with `IsHex`.
+
 ## Dependency example
 
 ```toml
 [dependencies]
-bytes = { git = "https://github.com/neko233-com/wang-bytes", tag = "v0.1.0" }
+ByteCodec = { git = "https://github.com/neko233-com/wang-bytes", branch = "main" }
 ```
 
 ```wang
-import bytes;
+import ByteCodec;
 ```
 
 ## Test

@@ -15,11 +15,11 @@
 
 ```toml
 [dependencies]
-bytes = { git = "https://github.com/neko233-com/wang-bytes", tag = "v0.1.0" }
+ByteCodec = { git = "https://github.com/neko233-com/wang-bytes", branch = "main" }
 ```
 
 ```wang
-import bytes;
+import ByteCodec;
 ```
 
 ## 测试
@@ -28,3 +28,5 @@ import bytes;
 wang test tests/Bytes.test.wang
 wang test --native tests/Bytes.test.wang
 ```
+
+越界字节读取返回 0，多字节读取对缺失位置补 0；切片限制于现有输入，负偏移拒绝。偏移和长度先检查后乘法，不需要大数据即可验证 int64 极端值。外部 hex 先用 `IsHex` 验证。
