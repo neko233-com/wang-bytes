@@ -1,0 +1,388 @@
+name: Wang Bytes exact declared toolchain witness
+on:
+  workflow_dispatch:
+    inputs:
+      base: {description: Exact reviewed workflow main commit, required: true, type: string}
+      base_tree: {description: Exact reviewed workflow main tree, required: true, type: string}
+      candidate: {description: Exact reviewed two-path transient commit, required: true, type: string}
+      tree: {description: Exact reviewed transient source tree, required: true, type: string}
+      workflow_sha256: {description: Exact reviewed workflow SHA256, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: wang-bytes-declared
+  cancel-in-progress: false
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      CWANG: '0'
+      GIT_CONFIG_COUNT: '2'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_CONFIG_KEY_1: core.eol
+      GIT_CONFIG_VALUE_1: lf
+      BASE: ${{ inputs.base }}
+      BASE_TREE: ${{ inputs.base_tree }}
+      CANDIDATE: ${{ inputs.candidate }}
+      EXPECTED_TREE: ${{ inputs.tree }}
+      EXPECTED_WORKFLOW: ${{ inputs.workflow_sha256 }}
+    steps:
+      - name: Admit exact public workflow and immutable validation reference
+        id: authority
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = neko233-com/wang-bytes
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_SHA" = "$BASE"
+          test "$GITHUB_WORKFLOW_SHA" = "$BASE"
+          test "$RUNNER_ARCH" = X64
+          test "$(uname -m)" = x86_64
+          test -f /usr/bin/python3.12 && test ! -L /usr/bin/python3.12
+          /usr/bin/python3.12 -I -B - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          assert p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=1048576
+          r=json.loads(p.read_bytes())["repository"]
+          assert r["id"]==1505154841 and r["full_name"]=="neko233-com/wang-bytes" and r["private"] is False and r["default_branch"]=="main"
+          PY
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$BASE_TREE" =~ ^[0-9a-f]{40}$ && "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TREE" =~ ^[0-9a-f]{40}$ && "$EXPECTED_WORKFLOW" =~ ^[0-9a-f]{64}$ ]]
+          test "$BASE" != "$CANDIDATE"
+          remote=https://github.com/neko233-com/wang-bytes.git
+          ref="refs/tags/validation-wang-bytes-declared-${CANDIDATE:0:8}"
+          test "$(git ls-remote --heads "$remote" refs/heads/main)" = "$(printf '%s\trefs/heads/main' "$BASE")"
+          test "$(git ls-remote --tags --refs "$remote" refs/tags/v0.1.0)" = "$(printf '%s\trefs/tags/v0.1.0' '79281ecec18af861c228e6a39a5a25c54d31bb33')"
+          test "$(git ls-remote --tags --refs "$remote" "$ref")" = "$(printf '%s\t%s' "$CANDIDATE" "$ref")"
+          printf 'validation_ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          test -n "$RUNNER_TEMP"
+          root="$RUNNER_TEMP/wang-bytes-declared-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$root" && test ! -L "$root"
+          mkdir -m 700 -- "$root"
+          printf 'WITNESS_ROOT=%s\n' "$root" >> "$GITHUB_ENV"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 2097152
+      - name: Checkout exact advertised validation reference
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.authority.outputs.validation_ref }}
+          fetch-depth: 3
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Freeze exact two candidate paths and unchanged source closure
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$BASE_TREE"
+          test "$(git rev-list --parents -n1 HEAD)" = "$CANDIDATE $BASE"
+          test -z "$(git status --porcelain)"
+          expected=$(printf '%s\n' 'A	tools/VerifyWangToolchain.py' 'A	wang-toolchain.toml')
+          test "$(git diff --no-renames --name-status "$BASE" HEAD)" = "$expected"
+          workflow=.github/workflows/declared-toolchain-witness.yml
+          test "$(git rev-list --parents -n1 "$BASE")" = "$BASE 5e4bcf8656c0dda6d1d3deae095948d0fd56d06a"
+          test "$(git rev-parse '5e4bcf8656c0dda6d1d3deae095948d0fd56d06a^{tree}')" = e721b9b039ddd7ba6d34e16496b534096fac27ec
+          test "$(git diff --no-renames --name-status 5e4bcf8656c0dda6d1d3deae095948d0fd56d06a "$BASE")" = "$(printf 'A\t%s' "$workflow")"
+          test "$(git rev-parse "$BASE:$workflow")" = "$(git rev-parse "HEAD:$workflow")"
+          test "$(sha256sum "$workflow" | cut -d' ' -f1)" = "$EXPECTED_WORKFLOW"
+          test "$(git rev-parse "$BASE:.agents/skills/wang-bytes/SKILL.md")" = 6599ff46f081e446c720283bbcaa9b529adeb93f
+          test "$(git cat-file -s "$BASE:.agents/skills/wang-bytes/SKILL.md")" = 2150
+          test "$(git show "$BASE:.agents/skills/wang-bytes/SKILL.md" | sha256sum | cut -d' ' -f1)" = dec25ca1e5dd88097dacdd8d4cd7869caeaa8539801d418117e1b965c08d93c9
+          test "$(git rev-parse "HEAD:.agents/skills/wang-bytes/SKILL.md")" = 6599ff46f081e446c720283bbcaa9b529adeb93f
+          test "$(wc -c < '.agents/skills/wang-bytes/SKILL.md' | tr -d '[:space:]')" = 2150
+          test "$(sha256sum '.agents/skills/wang-bytes/SKILL.md' | cut -d' ' -f1)" = dec25ca1e5dd88097dacdd8d4cd7869caeaa8539801d418117e1b965c08d93c9
+          test "$(git rev-parse "$BASE:AGENTS.md")" = 92a2bb79edf97a49c4305ec66319cf6fd4450ab8
+          test "$(git cat-file -s "$BASE:AGENTS.md")" = 2815
+          test "$(git show "$BASE:AGENTS.md" | sha256sum | cut -d' ' -f1)" = 081d40ac352b7279e39754ae51273396c104696ebc7b53792d7898f2224b5ae4
+          test "$(git rev-parse "HEAD:AGENTS.md")" = 92a2bb79edf97a49c4305ec66319cf6fd4450ab8
+          test "$(wc -c < 'AGENTS.md' | tr -d '[:space:]')" = 2815
+          test "$(sha256sum 'AGENTS.md' | cut -d' ' -f1)" = 081d40ac352b7279e39754ae51273396c104696ebc7b53792d7898f2224b5ae4
+          test "$(git rev-parse "$BASE:LICENSE")" = 4ee4b52198dfcf599ca1e23fdd944f6c564854c4
+          test "$(git cat-file -s "$BASE:LICENSE")" = 1061
+          test "$(git show "$BASE:LICENSE" | sha256sum | cut -d' ' -f1)" = bf37952d329b48cee37b42d90b96d30dc049940902e42d69338a19cf72003543
+          test "$(git rev-parse "HEAD:LICENSE")" = 4ee4b52198dfcf599ca1e23fdd944f6c564854c4
+          test "$(wc -c < 'LICENSE' | tr -d '[:space:]')" = 1061
+          test "$(sha256sum 'LICENSE' | cut -d' ' -f1)" = bf37952d329b48cee37b42d90b96d30dc049940902e42d69338a19cf72003543
+          test "$(git rev-parse "$BASE:README-CN.md")" = ce03a344628270ad39a455998bc0cf470e6fc1b1
+          test "$(git cat-file -s "$BASE:README-CN.md")" = 941
+          test "$(git show "$BASE:README-CN.md" | sha256sum | cut -d' ' -f1)" = 0e649dc17dc455fb77e7022becfeae8ed68fda11c7e87985a53b4159f3eee378
+          test "$(git rev-parse "HEAD:README-CN.md")" = ce03a344628270ad39a455998bc0cf470e6fc1b1
+          test "$(wc -c < 'README-CN.md' | tr -d '[:space:]')" = 941
+          test "$(sha256sum 'README-CN.md' | cut -d' ' -f1)" = 0e649dc17dc455fb77e7022becfeae8ed68fda11c7e87985a53b4159f3eee378
+          test "$(git rev-parse "$BASE:README.md")" = 010037481944f7b1505a613449cf260d08add81f
+          test "$(git cat-file -s "$BASE:README.md")" = 1039
+          test "$(git show "$BASE:README.md" | sha256sum | cut -d' ' -f1)" = 6e04d75bbfc3a643319788895d6790fa9d3a4bc67c9b2da2bb562938f78a3e3d
+          test "$(git rev-parse "HEAD:README.md")" = 010037481944f7b1505a613449cf260d08add81f
+          test "$(wc -c < 'README.md' | tr -d '[:space:]')" = 1039
+          test "$(sha256sum 'README.md' | cut -d' ' -f1)" = 6e04d75bbfc3a643319788895d6790fa9d3a4bc67c9b2da2bb562938f78a3e3d
+          test "$(git rev-parse "$BASE:src/ByteCodec.wang")" = 2fc2f8436a3650ad04c08e5c2ff714d63f11c4e0
+          test "$(git cat-file -s "$BASE:src/ByteCodec.wang")" = 3882
+          test "$(git show "$BASE:src/ByteCodec.wang" | sha256sum | cut -d' ' -f1)" = a9fd9cfc0065974d551148d4b0cb0d38fb4fbb657fd8efb5f7359f6da0aeae38
+          test "$(git rev-parse "HEAD:src/ByteCodec.wang")" = 2fc2f8436a3650ad04c08e5c2ff714d63f11c4e0
+          test "$(wc -c < 'src/ByteCodec.wang' | tr -d '[:space:]')" = 3882
+          test "$(sha256sum 'src/ByteCodec.wang' | cut -d' ' -f1)" = a9fd9cfc0065974d551148d4b0cb0d38fb4fbb657fd8efb5f7359f6da0aeae38
+          test "$(git rev-parse "$BASE:tests/Bytes.test.wang")" = 9b276604d446f2ea25ac0e23f24c246eec739cbe
+          test "$(git cat-file -s "$BASE:tests/Bytes.test.wang")" = 1917
+          test "$(git show "$BASE:tests/Bytes.test.wang" | sha256sum | cut -d' ' -f1)" = 101e4328a734314c5a2a7ab36abad83c40892d8e9881aa1fd4416ad45094443d
+          test "$(git rev-parse "HEAD:tests/Bytes.test.wang")" = 9b276604d446f2ea25ac0e23f24c246eec739cbe
+          test "$(wc -c < 'tests/Bytes.test.wang' | tr -d '[:space:]')" = 1917
+          test "$(sha256sum 'tests/Bytes.test.wang' | cut -d' ' -f1)" = 101e4328a734314c5a2a7ab36abad83c40892d8e9881aa1fd4416ad45094443d
+          test "$(git rev-parse "$BASE:wang.toml")" = 374d1dd89b69029465b5ed4faf1942dc6ef31d4c
+          test "$(git cat-file -s "$BASE:wang.toml")" = 261
+          test "$(git show "$BASE:wang.toml" | sha256sum | cut -d' ' -f1)" = 9a2f88109ef0d7003850881fef5892feccb168bf18d5c789400c05e09a11d620
+          test "$(git rev-parse "HEAD:wang.toml")" = 374d1dd89b69029465b5ed4faf1942dc6ef31d4c
+          test "$(wc -c < 'wang.toml' | tr -d '[:space:]')" = 261
+          test "$(sha256sum 'wang.toml' | cut -d' ' -f1)" = 9a2f88109ef0d7003850881fef5892feccb168bf18d5c789400c05e09a11d620
+          if git cat-file -e "$BASE:wang-toolchain.toml" 2>/dev/null; then exit 1; fi
+          if git cat-file -e "$BASE:tools/VerifyWangToolchain.py" 2>/dev/null; then exit 1; fi
+          test "$(git rev-parse "HEAD:wang-toolchain.toml")" = 42e60fe1ff8f7412450c3cf25bab730120b02ed0
+          test "$(wc -c < 'wang-toolchain.toml' | tr -d '[:space:]')" = 69
+          test "$(sha256sum 'wang-toolchain.toml' | cut -d' ' -f1)" = a50c462ffb9126220dc8268d5d863dddbd9afd9adb2e07b9bb7efe0cc057027e
+          test "$(git rev-parse "HEAD:tools/VerifyWangToolchain.py")" = 2e3c96742e57d9739786c1ac89c406db9cf6ef39
+          test "$(wc -c < 'tools/VerifyWangToolchain.py' | tr -d '[:space:]')" = 7604
+          test "$(sha256sum 'tools/VerifyWangToolchain.py' | cut -d' ' -f1)" = 84e47e7f571adc17849b1902cffc89d02382109d709e870055f20dce66010515
+          test -z "$(git status --porcelain)"
+          printf '%s\n' 'WANG_BYTES_DECLARED_FREEZE_PASS guards=8 paths=2 old_tag=v0.1.0'
+      - name: Verify and run only the reviewed stock candidate worker
+        run: |
+          set -euo pipefail
+          test -d "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
+          test ! -e "$WITNESS_ROOT/worker.py" && test ! -L "$WITNESS_ROOT/worker.py"
+          cat > "$WITNESS_ROOT/worker.py" <<'WANG_BYTES_DECLARED_WORKER'
+          import hashlib,json,os,pathlib,platform,re,selectors,shutil,signal,stat,struct,subprocess,sys,tarfile,time,urllib.parse,urllib.request
+          STAGED={
+            "wang.toml": {
+              "bytes": 261,
+              "git": "374d1dd89b69029465b5ed4faf1942dc6ef31d4c",
+              "sha256": "9a2f88109ef0d7003850881fef5892feccb168bf18d5c789400c05e09a11d620"
+            },
+            "src/ByteCodec.wang": {
+              "bytes": 3882,
+              "git": "2fc2f8436a3650ad04c08e5c2ff714d63f11c4e0",
+              "sha256": "a9fd9cfc0065974d551148d4b0cb0d38fb4fbb657fd8efb5f7359f6da0aeae38"
+            },
+            "wang-toolchain.toml": {
+              "bytes": 69,
+              "git": "42e60fe1ff8f7412450c3cf25bab730120b02ed0",
+              "sha256": "a50c462ffb9126220dc8268d5d863dddbd9afd9adb2e07b9bb7efe0cc057027e"
+            },
+            "tools/VerifyWangToolchain.py": {
+              "bytes": 7604,
+              "git": "2e3c96742e57d9739786c1ac89c406db9cf6ef39",
+              "sha256": "84e47e7f571adc17849b1902cffc89d02382109d709e870055f20dce66010515"
+            }
+          }
+          RELEASE="https://github.com/neko233-com/wang-lang/releases/download/v1.1.0/"
+          ARCHIVE="wang-1.1.0-x86_64-unknown-linux-musl.tar.gz"
+          ARCHIVE_BYTES=38791382
+          ARCHIVE_SHA="9d6465bb8af37459560ba5262f45f182c521a9d719ee0f45b4269beb6cc83888"
+          ARCHIVE_TERMINAL="/github-production-release-asset/1485867597/ca795d37-1043-40b7-9e35-e00923f9d99c"
+          PACKAGE_RECEIPT="wang-1.1.0-x86_64-unknown-linux-musl.receipt.json"
+          PACKAGE_RECEIPT_SHA="5862ec4f9d94a44c624ca5d9bac12f7539be65533e5c6816ddeb6168ba85920b"
+          PACKAGE_RECEIPT_TERMINAL="/github-production-release-asset/1485867597/ecf4b26d-ae16-453c-ac6b-eaad1aa48b28"
+          BINARY_SHA="63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc"
+          BINARY_BYTES=110468080
+          GIB=1024**3
+          DISK_CAP=512*1024**2
+          class Refusal(Exception):pass
+          def need(ok,code):
+              if not ok:raise Refusal(code)
+          def sha(b):return hashlib.sha256(b).hexdigest()
+          def gitid(b):return hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+          event=json.loads(pathlib.Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+          r=event["repository"]
+          need(os.environ["GITHUB_EVENT_NAME"]=="workflow_dispatch" and os.environ["GITHUB_REPOSITORY"]=="neko233-com/wang-bytes" and os.environ["GITHUB_REF"]=="refs/heads/main" and r["id"]==1505154841 and r["private"] is False and r["default_branch"]=="main","trusted-authority")
+          need(re.fullmatch("[0-9a-f]{40}",os.environ["BASE"]) and os.environ["GITHUB_SHA"]==os.environ["BASE"] and os.environ["GITHUB_WORKFLOW_SHA"]==os.environ["BASE"],"exact-head")
+          need(platform.system()=="Linux" and platform.machine()=="x86_64" and os.environ["RUNNER_OS"]=="Linux" and os.environ["RUNNER_ARCH"]=="X64" and sys.version_info[:2]==(3,12),"native-linux-x64-py312")
+          runner_temp=pathlib.Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+          root=pathlib.Path(os.environ["WITNESS_ROOT"])
+          need(root.resolve(strict=True)==root and root.parent==runner_temp and root.name=="wang-bytes-declared-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"] and root.is_dir() and not root.is_symlink() and stat.S_IMODE(root.stat().st_mode)==0o700,"owned-scratch")
+          repo=pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+          project=root/"project"
+          receipt={"format":"wang-bytes-declared-witness/1","status":"Failed","stage":"setup","run_id":os.environ["GITHUB_RUN_ID"],"attempt":os.environ["GITHUB_RUN_ATTEMPT"],"workflow_sha":os.environ["BASE"],"candidate_sha":os.environ["CANDIDATE"],"candidate_tree":os.environ["EXPECTED_TREE"],"toolchain":"official Wang 1.1.0 stock CWANG=0 Linux x64; exact declared package and maintainer gate, no compiler-native declaration enforcement","scope":"Exact ordinary package-root strict check only; maintainer gate and ten pure declaration controls. No prior source tests, installed consumer, cross-platform or native declaration enforcement.","commands":[],"modes":{},"cleanup":False,"peak_observed_logical_scratch":0}
+          env={"HOME":str(root),"TMPDIR":str(root),"PATH":"","LANG":"C.UTF-8","LC_ALL":"C.UTF-8","CWANG":"0","XDG_CACHE_HOME":str(root/"cache"),"XDG_CONFIG_HOME":str(root/"config")}
+          def disk():
+              n=0
+              for base,dirs,files in os.walk(root,followlinks=False):
+                  for name in files:
+                      try:s=(pathlib.Path(base)/name).lstat()
+                      except FileNotFoundError:continue
+                      if stat.S_ISREG(s.st_mode):n+=s.st_size
+              receipt["peak_observed_logical_scratch"]=max(receipt["peak_observed_logical_scratch"],n)
+              need(n<=DISK_CAP,"scratch-bound")
+          def cancel(signum,frame):raise Refusal("cancelled")
+          signal.signal(signal.SIGTERM,cancel);signal.signal(signal.SIGINT,cancel)
+          def observed_exit(p):
+              # WNOWAIT observes our direct child without reaping its PID; the owned
+              # session leader remains an unrecycled identity until group retirement.
+              info=os.waitid(os.P_PID,p.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+              return info is not None and info.si_pid==p.pid
+          def retire_group(p):
+              try:os.killpg(p.pid,signal.SIGKILL)
+              except ProcessLookupError:
+                  if not observed_exit(p):
+                      # Unexpected loss of the owned group while its unreaped leader
+                      # still exists: retire only that known direct PID and refuse.
+                      os.kill(p.pid,signal.SIGKILL)
+                      p.wait(timeout=5)
+                      raise Refusal("owned-group-missing")
+          def run(label,argv,seconds,cap=1048576,accept_nonzero=False):
+              receipt["stage"]=label;deadline=time.monotonic()+seconds
+              p=None;sel=selectors.DefaultSelector();buf=[bytearray(),bytearray()];row={"label":label,"timeout_seconds":seconds};start=time.monotonic()
+              identity_known=True
+              try:
+                  p=subprocess.Popen([os.fspath(x) for x in argv],cwd=project,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
+                  for i,f in enumerate((p.stdout,p.stderr)):
+                      os.set_blocking(f.fileno(),False);sel.register(f,selectors.EVENT_READ,i)
+                  next_disk=time.monotonic()
+                  while True:
+                      try:exited=observed_exit(p)
+                      except ChildProcessError:
+                          identity_known=False;raise Refusal("child-identity-lost")
+                      if exited and not sel.get_map():break
+                      now=time.monotonic();need(now<deadline,"child-deadline")
+                      if now>=next_disk:disk();next_disk=now+0.5
+                      for key,_ in sel.select(0.1):
+                          try:b=os.read(key.fileobj.fileno(),65536)
+                          except BlockingIOError:continue
+                          if not b:sel.unregister(key.fileobj);continue
+                          store=buf[key.data];need(len(store)+len(b)<=cap,"child-output-bound");store.extend(b)
+                  # Retire the owned session before the only successful reap. Never
+                  # signal a process group after Popen has reaped the direct child.
+                  try:retire_group(p)
+                  except ChildProcessError:
+                      identity_known=False;raise Refusal("child-identity-lost")
+                  row["exit"]=p.wait(timeout=5)
+                  need(accept_nonzero or row["exit"]==0,"child-exit");disk()
+                  return bytes(buf[0]),row["exit"]
+              finally:
+                  try:
+                      if p is not None and identity_known and p.returncode is None:
+                          try:observed_exit(p)
+                          except ChildProcessError:identity_known=False
+                          if identity_known:
+                              try:retire_group(p)
+                              except ChildProcessError:identity_known=False
+                              if identity_known:
+                                  try:p.wait(timeout=5)
+                                  except subprocess.TimeoutExpired:raise Refusal("child-retirement")
+                  finally:
+                      if p is not None:
+                          for f in (p.stdout,p.stderr):
+                              if f is not None:f.close()
+                      sel.close()
+                      row.update({"stdout_bytes":len(buf[0]),"stdout_sha256":sha(buf[0]),"stderr_bytes":len(buf[1]),"stderr_sha256":sha(buf[1]),"elapsed_ms":int((time.monotonic()-start)*1000),"stdout_excerpt":bytes(buf[0][:4096]).decode("utf-8","replace").replace(str(root),"<owned>"),"stderr_excerpt":bytes(buf[1][:4096]).decode("utf-8","replace").replace(str(root),"<owned>")})
+                      receipt["commands"].append(row)
+                  need(identity_known,"child-identity-lost")
+          
+          class Redirect(urllib.request.HTTPRedirectHandler):
+              def __init__(self,path):self.path=path;self.count=0
+              def redirect_request(self,req,fp,code,msg,headers,newurl):
+                  self.count+=1;u=urllib.parse.urlsplit(newurl)
+                  need(self.count==1 and code==302 and urllib.parse.urlsplit(req.full_url).hostname=="github.com" and u.scheme=="https" and u.hostname=="release-assets.githubusercontent.com" and u.path==self.path and not u.username and not u.password and u.port in (None,443),"release-redirect")
+                  return super().redirect_request(req,fp,code,msg,headers,newurl)
+          def acquire(name,n,digest,terminal):
+              receipt["stage"]="acquire-"+name
+              redirect=Redirect(terminal);opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),redirect)
+              dest=root/name;h=hashlib.sha256();total=0;deadline=time.monotonic()+90
+              with opener.open(urllib.request.Request(RELEASE+name,headers={"User-Agent":"wang-bytes-declared-witness/1","Accept-Encoding":"identity"}),timeout=20) as r,dest.open("xb") as f:
+                  u=urllib.parse.urlsplit(r.url);need(r.status==200 and redirect.count==1 and u.hostname=="release-assets.githubusercontent.com" and u.path==terminal and r.headers.get("Content-Length")==str(n),"release-terminal")
+                  while True:
+                      need(time.monotonic()<deadline,"release-deadline")
+                      data=r.read(min(1024*1024,n-total+1))
+                      if not data:break
+                      total+=len(data);need(total<=n,"release-extent");h.update(data);f.write(data)
+              need(total==n and h.hexdigest()==digest,"release-integrity");disk()
+              return dest
+          def extract_wang(archive):
+              dest=root/"wang";selected=0;expanded=0
+              with tarfile.open(archive,"r:gz") as tar:
+                  for entry in tar:
+                      p=pathlib.PurePosixPath(entry.name)
+                      need(not p.is_absolute() and ".." not in p.parts and (entry.isfile() or entry.isdir()),"archive-member")
+                      if entry.isfile():expanded+=entry.size;need(expanded<=256*1024**2,"archive-expanded-cap")
+                      if p.name=="wang" and entry.isfile():
+                          selected+=1;need(selected==1 and entry.size==BINARY_BYTES,"binary-extent")
+                          h=hashlib.sha256();total=0
+                          with tar.extractfile(entry) as stream,dest.open("xb") as out:
+                              while True:
+                                  data=stream.read(1024*1024)
+                                  if not data:break
+                                  total+=len(data);need(total<=BINARY_BYTES,"binary-extent");h.update(data);out.write(data)
+                          need(total==BINARY_BYTES and h.hexdigest()==BINARY_SHA,"binary-integrity")
+              need(selected==1,"binary-identity")
+              with dest.open("rb") as f:header=f.read(20)
+              need(header[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",header,18)[0]==62,"binary-architecture")
+              dest.chmod(0o700);disk();return dest
+          
+          try:
+              need(shutil.disk_usage(root).free>=2*GIB,"free-scratch")
+              project.mkdir()
+              (project/"src").mkdir()
+              (project/"tools").mkdir()
+              for name,info in STAGED.items():
+                  path=repo/name
+                  need(path.resolve(strict=True)==path and path.is_file() and not path.is_symlink() and path.stat().st_size==info["bytes"],"source-identity")
+                  raw=path.read_bytes()
+                  need(len(raw)==info["bytes"] and sha(raw)==info["sha256"] and gitid(raw)==info["git"],"source-integrity")
+                  with (project/name).open("xb") as f:f.write(raw)
+              receipt["staged"]={name:info for name,info in STAGED.items()}
+              verifier=project/"tools/VerifyWangToolchain.py"
+              meta=acquire(PACKAGE_RECEIPT,2380,PACKAGE_RECEIPT_SHA,PACKAGE_RECEIPT_TERMINAL)
+              package=json.loads(meta.read_bytes())
+              need(package["version"]=="1.1.0" and package["cwang"]=="0" and package["target"]=="x86_64-unknown-linux-musl" and package["source_commit"]=="76c103d5d01efbaba60bd3506e4306779b919fa8" and package["archive"]["bytes"]==ARCHIVE_BYTES and package["archive"]["sha256"]==ARCHIVE_SHA and package["payload"]["wang"]["bytes"]==BINARY_BYTES and package["payload"]["wang"]["sha256"]==BINARY_SHA,"official-release-receipt")
+              receipt["release"]={"source":package["source_commit"],"archive_sha256":ARCHIVE_SHA,"archive_bytes":ARCHIVE_BYTES,"receipt_sha256":PACKAGE_RECEIPT_SHA,"binary_sha256":BINARY_SHA,"binary_bytes":BINARY_BYTES}
+              archive=acquire(ARCHIVE,ARCHIVE_BYTES,ARCHIVE_SHA,ARCHIVE_TERMINAL)
+              wang=extract_wang(archive)
+              controls="import json,runpy,sys\nfrom unittest.mock import patch\nv=runpy.run_path(sys.argv[1],run_name=\"maintainer_controls\")\ncanonical=b'schema = \"wang-toolchain/1\"\\n\\n[wang]\\nversion = \"1.1.0\"\\ntag = \"v1.1.0\"\\n'\nassert v[\"declaration\"](canonical)==\"1.1.0\"\nassert v[\"declaration\"](canonical.replace(b\"\\n\",b\"\\r\\n\"))==\"1.1.0\"\ndef refuse(call,code):\n    try:call()\n    except v[\"Refusal\"] as error:assert str(error)==code\n    else:raise AssertionError(code)\nrefuse(lambda:v[\"declaration\"](canonical+b'extra = \"no\"\\n'),\"DeclarationKeys\")\nrefuse(lambda:v[\"declaration\"](canonical+b'version = \"1.1.0\"\\n'),\"InvalidDeclaration\")\nrefuse(lambda:v[\"declaration\"](canonical.replace(b'v1.1.0',b'v1.1.1')),\"DeclarationVersionTag\")\nrefuse(lambda:v[\"declaration\"](canonical.replace(b'1.1.0',b'1.1.1')),\"DeclarationNotQualified\")\nrefuse(lambda:v[\"declaration\"](b''),\"DeclarationSize\")\nrefuse(lambda:v[\"declaration\"](b'\\xff'),\"InvalidDeclaration\")\nrefuse(lambda:v[\"receipt\"](b'X'*2380),\"ReceiptIdentity\")\nwith patch.object(v[\"platform\"],\"system\",return_value=\"Other\"):\n    try:v[\"qualify\"](None)\n    except v[\"Unqualified\"] as error:assert str(error)==\"TargetNotQualified\"\n    else:raise AssertionError(\"TargetNotQualified\")\nprint(json.dumps({\"status\":\"Passed\",\"controls\":[\"LF\",\"CRLF\",\"extra\",\"duplicate\",\"tag\",\"version\",\"empty\",\"invalidUTF8\",\"receiptHash\",\"unqualified\"]},separators=(\",\",\":\")))\n"
+              control_raw,_=run("declaration-controls",["/usr/bin/python3.12","-I","-B","-c",controls,verifier],15)
+              control_result=json.loads(control_raw)
+              need(receipt["commands"][-1]["stderr_bytes"]==0 and control_result=={"status":"Passed","controls":["LF","CRLF","extra","duplicate","tag","version","empty","invalidUTF8","receiptHash","unqualified"]},"declaration-controls")
+              receipt["declaration_controls"]=control_result
+              gate_raw,_=run("maintainer-gate",["/usr/bin/python3.12","-I","-B",verifier,"--root",project,"--compiler",wang,"--receipt",meta],45)
+              gate=json.loads(gate_raw)
+              expected_gate={"format":"wang-maintainer-toolchain/1","status":"Qualified","scope":"Maintainer declaration and exact compiler only; not native compiler enforcement, package tests or all platforms.","wang_version":"1.1.0","tag":"v1.1.0","package_version":"0.1.0","target":"x86_64-unknown-linux-musl","cwang":"0","release_id":505170883,"source_commit":"76c103d5d01efbaba60bd3506e4306779b919fa8","receipt_sha256":PACKAGE_RECEIPT_SHA,"compiler_sha256":BINARY_SHA}
+              need(receipt["commands"][-1]["stderr_bytes"]==0 and gate==expected_gate,"maintainer-gate")
+              receipt["maintainer_gate"]=gate
+              strict,_=run("strict-package-root",[wang,"check",".","--ownership"],45)
+              need(receipt["commands"][-1]["stderr_bytes"]==0 and re.fullmatch(rb"ok: [0-9]+ module\(s\), [0-9]+ function\(s\), [0-9]+ struct\(s\)\nownership: ok \(single-owner model\)\n",strict) is not None,"strict-result")
+              need(receipt["modes"]=={},"no-test-execution")
+              # No compiler or declaration check may have altered an admitted source file.
+              for name,info in STAGED.items():
+                  raw=(project/name).read_bytes()
+                  need(len(raw)==info["bytes"] and sha(raw)==info["sha256"] and gitid(raw)==info["git"],"staged-post-integrity")
+              receipt["status"]="Passed";receipt["stage"]="complete"
+          except Refusal as e:receipt["failure_code"]=str(e)
+          except Exception as e:receipt["failure_type"]=type(e).__name__
+          finally:
+              try:shutil.rmtree(root);receipt["cleanup"]=not root.exists() and not root.is_symlink()
+              except OSError:receipt["cleanup"]=False
+              if not receipt["cleanup"]:receipt["status"]="Failed";receipt["stage"]="cleanup"
+              encoded=json.dumps(receipt,ensure_ascii=True,separators=(",",":")).encode();need(len(encoded)<=65536,"receipt-bound")
+              print("WANG_BYTES_DECLARED_RECEIPT",encoded.decode("ascii"))
+          sys.exit(0 if receipt["status"]=="Passed" and receipt["cleanup"] else 1)
+          WANG_BYTES_DECLARED_WORKER
+          test "$(wc -c < "$WITNESS_ROOT/worker.py" | tr -d '[:space:]')" = 16343
+          printf '%s  %s\n' '47f66511dfffa7c2741aa1ef70fc99b8f3e0a7d7340105504c3f084c56822ac6' "$WITNESS_ROOT/worker.py" | sha256sum -c -
+          test -f /usr/bin/python3.12 && test ! -L /usr/bin/python3.12
+          /usr/bin/python3.12 -I -B "$WITNESS_ROOT/worker.py"
+      - name: Remove only the exact owned witness scratch
+        if: always()
+        run: |
+          set -euo pipefail
+          if [[ -z "${WITNESS_ROOT:-}" ]]; then printf '%s\n' 'owned scratch not created'; exit 0; fi
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          expected="$RUNNER_TEMP/wang-bytes-declared-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test "$WITNESS_ROOT" = "$expected"
+          test ! -L "$WITNESS_ROOT"
+          if [[ -e "$WITNESS_ROOT" ]]; then
+            test -d "$WITNESS_ROOT"
+            rm -rf --one-file-system -- "$WITNESS_ROOT"
+          fi
+          test ! -e "$WITNESS_ROOT" && test ! -L "$WITNESS_ROOT"
+          printf '%s\n' 'owned witness scratch removed'
