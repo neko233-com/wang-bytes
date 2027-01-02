@@ -30,3 +30,9 @@ Use the exact package API, not a guessed standard-library equivalent.
 - Start with `wang check .`; run only the affected existing test group(s): `tests/Bytes.test.wang`.
 - Example from repo root: `wang test tests/Bytes.test.wang --strict -j 1` and `wang test tests/Bytes.test.wang --strict --native -j 1`. These are commands, not new verification receipts. Use only the changed test group during development; use explicit synthetic/local service fixtures and remove only owned scratch processes/files.
 - If the checked compiler or dependency rejects older syntax, migrate intentionally with tests; never disable ownership to hide a diagnostic. Do not claim TLS, live service, platform or production acceptance beyond actual evidence.
+
+## Strict hex-window reads
+
+`ReadUnsignedHexWindow(raw, byteOffset, width, littleEndian)` and `ReadSignedHexWindow(...)` are opt-in exact reads from caller-owned ASCII hex `bytes`, not the legacy zero-fill string helpers. `byteOffset` and `width` count decoded bytes from raw byte zero; widths 1–4, even total raw length, stock-representable `bytes.Len()` extent. Set `littleEndian` to false for big endian. The caller must keep the raw buffer stable while reading. Only selected pairs are checked; a successful result does not certify unselected bytes or the entire hex string. No whole-buffer scan/copy, whitespace trimming, clipping, padding, or >2 GiB support claim. `HexWindowReadResult` has `Ok`, `Error`, `Value`, `BytesRead`; success has empty Error and exact width (valid zero is success), refusal has zero Value/BytesRead and reason `Width`, `OddLength`, `Offset`, `Incomplete`, or `InvalidHex`. The older APIs remain unchanged.
+
+Use only `tests/StrictHexWindow.test.wang` for this affected group. Do not treat legacy permissive APIs as strict or silently migrate pinned consumers.

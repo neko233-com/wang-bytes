@@ -113,3 +113,59 @@ pub fn IsHex(hex: string) -> bool {
     }
     return true;
 }
+
+// Opt-in strict reads from caller-owned ASCII hex bytes. Offsets and widths
+// count decoded bytes (two ASCII bytes per decoded byte), relative to input
+// byte zero. The total input byte length must be even. Only the selected
+// window is validated; unselected pairs are not scanned or interpreted.
+// No input copy, implicit padding, clipping, whitespace or partial result.
+pub class HexWindowReadResult {
+    Ok:bool;
+    Error:string;
+    Value:int64;
+    BytesRead:int32;
+}
+
+fn HexWindowRefusal(error:string)->HexWindowReadResult {
+    return new HexWindowReadResult{Ok:false,Error:error,Value:0,BytesRead:0};
+}
+
+fn StrictHexNibble(value:int32)->int32 {
+    if (value>=48 && value<=57) { return value-48; }
+    if (value>=65 && value<=70) { return value-55; }
+    if (value>=97 && value<=102) { return value-87; }
+    return -1;
+}
+
+fn ReadHexWindow(raw:bytes,byteOffset:int64,width:int32,littleEndian:bool,signedValue:bool)->HexWindowReadResult {
+    if (width<1 || width>4) { return HexWindowRefusal("Width"); }
+    const length=raw.Len() as int64;
+    if (length%2!=0) { return HexWindowRefusal("OddLength"); }
+    const count=length/2;
+    if (byteOffset<0 || byteOffset>count) { return HexWindowRefusal("Offset"); }
+    if ((width as int64)>count-byteOffset) { return HexWindowRefusal("Incomplete"); }
+    // The entire selected extent is admitted before multiplication/narrowing.
+    const start=(byteOffset*2) as int32;
+    var value:int64=0;
+    var modulus:int64=1;
+    for i in 0..width {
+        const at=start+i*2;
+        const hi=StrictHexNibble(raw[at] as int32);
+        const lo=StrictHexNibble(raw[at+1] as int32);
+        if (hi<0 || lo<0) { return HexWindowRefusal("InvalidHex"); }
+        const decoded=(hi*16+lo) as int64;
+        if (littleEndian) { value+=decoded*modulus; }
+        else { value=value*256+decoded; }
+        modulus*=256;
+    }
+    if (signedValue && value>=modulus/2) { value-=modulus; }
+    return new HexWindowReadResult{Ok:true,Error:"",Value:value,BytesRead:width};
+}
+
+pub fn ReadUnsignedHexWindow(raw:bytes,byteOffset:int64,width:int32,littleEndian:bool)->HexWindowReadResult {
+    return ReadHexWindow(raw,byteOffset,width,littleEndian,false);
+}
+
+pub fn ReadSignedHexWindow(raw:bytes,byteOffset:int64,width:int32,littleEndian:bool)->HexWindowReadResult {
+    return ReadHexWindow(raw,byteOffset,width,littleEndian,true);
+}

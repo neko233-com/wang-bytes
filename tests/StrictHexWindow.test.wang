@@ -1,0 +1,66 @@
+import "../src/ByteCodec.wang" as ByteCodec;
+
+fn ExpectValue(result:ByteCodec.HexWindowReadResult,value:int64,width:int32) {
+    Assert(result.Ok);AssertEq(result.Error,"");AssertEq(result.Value,value);AssertEq(result.BytesRead,width);
+}
+fn ExpectRefusal(result:ByteCodec.HexWindowReadResult,error:string) {
+    Assert(!result.Ok);AssertEq(result.Error,error);AssertEq(result.Value,0);AssertEq(result.BytesRead,0);
+}
+
+@Test
+fn StrictHexWindowExactEndianAndSignedEndpoints() {
+    const raw="0001aB80fF".AsBytes();
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow(raw,0,1,false),0,1);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow(raw,2,1,true),171,1);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow(raw,1,2,false),427,2);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow(raw,1,2,true),43777,2);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("010203".AsBytes(),0,3,false),66051,3);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("010203".AsBytes(),0,3,true),197121,3);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("01020304".AsBytes(),0,4,false),16909060,4);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("01020304".AsBytes(),0,4,true),67305985,4);
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("ffffffff".AsBytes(),0,4,true),4294967295,4);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("80".AsBytes(),0,1,false),-128,1);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("7f".AsBytes(),0,1,true),127,1);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("8000".AsBytes(),0,2,false),-32768,2);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("0080".AsBytes(),0,2,true),-32768,2);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("7fff".AsBytes(),0,2,false),32767,2);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("ff7f".AsBytes(),0,2,true),32767,2);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("800000".AsBytes(),0,3,false),-8388608,3);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("000080".AsBytes(),0,3,true),-8388608,3);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("7fffff".AsBytes(),0,3,false),8388607,3);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("ffff7f".AsBytes(),0,3,true),8388607,3);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("80000000".AsBytes(),0,4,false),-2147483648,4);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("00000080".AsBytes(),0,4,true),-2147483648,4);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("7fffffff".AsBytes(),0,4,false),2147483647,4);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("ffffff7f".AsBytes(),0,4,true),2147483647,4);
+    ExpectValue(ByteCodec.ReadSignedHexWindow("ffffffff".AsBytes(),0,4,false),-1,4);
+}
+
+@Test
+fn StrictHexWindowRefusesWithoutLegacyBehaviorChange() {
+    const raw="00ff".AsBytes();
+    const hi:int64=9223372036854775807;
+    const lo:int64=-9223372036854775807-1;
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,0,0,false),"Width");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,0,5,false),"Width");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,0,-1,false),"Width");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,-1,1,false),"Offset");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,hi,1,false),"Offset");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,lo,1,false),"Offset");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,2,1,false),"Incomplete");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,3,1,false),"Offset");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(raw,1,2,true),"Incomplete");
+    ExpectRefusal(ByteCodec.ReadSignedHexWindow(Bytes.New(0),0,1,true),"Incomplete");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow("00f".AsBytes(),0,1,false),"OddLength");
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow("120g".AsBytes(),0,2,false),"InvalidHex");
+    ExpectRefusal(ByteCodec.ReadSignedHexWindow("0 ".AsBytes(),0,1,true),"InvalidHex");
+    ExpectRefusal(ByteCodec.ReadSignedHexWindow("0\n".AsBytes(),0,1,true),"InvalidHex");
+    const nonAscii=Bytes.New(2);nonAscii[0]=255;nonAscii[1]=48;
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow(nonAscii,0,1,false),"InvalidHex");
+    // Only the selected pair is validated; this interface never scans the remainder.
+    ExpectValue(ByteCodec.ReadUnsignedHexWindow("gg00gg".AsBytes(),1,1,false),0,1);
+    ExpectRefusal(ByteCodec.ReadUnsignedHexWindow("gg00gg".AsBytes(),0,1,false),"InvalidHex");
+    AssertEq(ByteCodec.ByteAt("0g",0),0);
+    AssertEq(ByteCodec.ReadU16BE("abcd",1),52480);
+    AssertEq(ByteCodec.ReadU16LE("abcd",-1),43776);
+}
