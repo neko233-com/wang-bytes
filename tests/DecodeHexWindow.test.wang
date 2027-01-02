@@ -1,0 +1,37 @@
+import "../src/ByteCodec.wang" as ByteCodec;
+
+fn ExpectDecodeRefusal(result:ByteCodec.HexWindowDecodeResult,error:string) {
+    Assert(!result.Ok);AssertEq(result.Error,error);AssertEq(result.BytesRead,0);AssertEq(result.Data.Len(),0);
+}
+
+@Test
+fn DecodeHexWindowExactOwnedBytes(){
+    const raw="gg00aBfFgg".AsBytes();
+    const decoded=ByteCodec.DecodeHexWindow(raw,1,3,3);
+    Assert(decoded.Ok);AssertEq(decoded.Error,"");AssertEq(decoded.BytesRead,3);AssertEq(decoded.Data.Len(),3);
+    AssertEq(decoded.Data[0],0);AssertEq(decoded.Data[1],171);AssertEq(decoded.Data[2],255);
+    raw[2]=49;
+    AssertEq(decoded.Data[0],0);
+    const again=ByteCodec.DecodeHexWindow(raw,1,1,1);
+    Assert(again.Ok);AssertEq(again.Data[0],16);
+    const empty=ByteCodec.DecodeHexWindow(raw,5,0,0);
+    Assert(empty.Ok);AssertEq(empty.Error,"");AssertEq(empty.Data.Len(),0);AssertEq(empty.BytesRead,0);
+}
+
+@Test
+fn DecodeHexWindowPreflightAndRefusal(){
+    const raw="00aBfF".AsBytes();
+    const hi:int64=9223372036854775807;
+    const lo:int64=-9223372036854775807-1;
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,0,1,-1),"Budget");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,0,0,1048577),"Budget");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,0,hi,3),"Budget");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,0,-1,3),"Count");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,hi,0,0),"Offset");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,lo,0,0),"Offset");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(raw,2,2,2),"Incomplete");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow("abc".AsBytes(),0,0,0),"OddLength");
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow("001g".AsBytes(),0,2,2),"InvalidHex");
+    const binary=Bytes.New(2);binary[0]=255;binary[1]=48;
+    ExpectDecodeRefusal(ByteCodec.DecodeHexWindow(binary,0,1,1),"InvalidHex");
+}

@@ -169,3 +169,47 @@ pub fn ReadUnsignedHexWindow(raw:bytes,byteOffset:int64,width:int32,littleEndian
 pub fn ReadSignedHexWindow(raw:bytes,byteOffset:int64,width:int32,littleEndian:bool)->HexWindowReadResult {
     return ReadHexWindow(raw,byteOffset,width,littleEndian,true);
 }
+
+// Explicit bounded owned decoding. The caller keeps the source stable.
+// Offsets/counts are decoded bytes, not raw ASCII positions.
+pub class HexWindowDecodeResult {
+    Ok:bool;
+    Error:string;
+    Data:bytes;
+    BytesRead:int32;
+}
+
+fn HexDecodeRefusal(error:string)->HexWindowDecodeResult {
+    return new HexWindowDecodeResult{Ok:false,Error:error,Data:Bytes.New(0),BytesRead:0};
+}
+
+// Decode only the selected ASCII pairs into an independent byte buffer.
+// Check the complete selected extent/contents before allocating the result.
+// maxBytes is an explicit caller budget; hard cap is 1 MiB.
+pub fn DecodeHexWindow(raw:bytes,byteOffset:int64,byteCount:int64,maxBytes:int32)->HexWindowDecodeResult {
+    if (maxBytes<0 || maxBytes>1048576) { return HexDecodeRefusal("Budget"); }
+    if (byteCount<0) { return HexDecodeRefusal("Count"); }
+    if (byteCount>(maxBytes as int64)) { return HexDecodeRefusal("Budget"); }
+    const length=raw.Len() as int64;
+    if (length<0 || length>2147483647) { return HexDecodeRefusal("Extent"); }
+    if (length%2!=0) { return HexDecodeRefusal("OddLength"); }
+    const count=length/2;
+    if (byteOffset<0 || byteOffset>count) { return HexDecodeRefusal("Offset"); }
+    if (byteCount>count-byteOffset) { return HexDecodeRefusal("Incomplete"); }
+    const start=(byteOffset*2) as int32;
+    const n=byteCount as int32;
+    for i in 0..n {
+        const at=start+i*2;
+        if (StrictHexNibble(raw[at] as int32)<0 || StrictHexNibble(raw[at+1] as int32)<0) {
+            return HexDecodeRefusal("InvalidHex");
+        }
+    }
+    const data=Bytes.New(n);
+    for i in 0..n {
+        const at=start+i*2;
+        const hi=StrictHexNibble(raw[at] as int32);
+        const lo=StrictHexNibble(raw[at+1] as int32);
+        data[i]=hi*16+lo;
+    }
+    return new HexWindowDecodeResult{Ok:true,Error:"",Data:data,BytesRead:n};
+}
